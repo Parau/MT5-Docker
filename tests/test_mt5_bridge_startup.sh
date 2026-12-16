@@ -70,7 +70,9 @@ def shutdown() -> None:
 
 
 def last_error():
-    return (1, "fake-init-failed")
+    code = int(os.environ.get("MT5_FAKE_LAST_CODE", "1"))
+    msg = os.environ.get("MT5_FAKE_LAST_MSG", "fake-init-failed")
+    return (code, msg)
 
 
 def terminal_info():
@@ -135,6 +137,8 @@ run_bridge_main() {
             PYTHONPATH="${CASE_DIR}${PYTHONPATH:+:${PYTHONPATH}}" \
             MT5_FAKE_LOG="${CASE_DIR}/mt5.log" \
             MT5_FAKE_INIT="${MT5_FAKE_INIT:-1}" \
+            MT5_FAKE_LAST_CODE="${MT5_FAKE_LAST_CODE:-1}" \
+            MT5_FAKE_LAST_MSG="${MT5_FAKE_LAST_MSG:-fake-init-failed}" \
             RPYC_FAKE_LOG="${CASE_DIR}/rpyc.log" \
             RPYC_FAKE_MODE="${RPYC_FAKE_MODE:-ok}" \
             RPYC_PORT="${RPYC_PORT}" \
@@ -146,6 +150,8 @@ run_bridge_main() {
             PYTHONPATH="${CASE_DIR}${PYTHONPATH:+:${PYTHONPATH}}" \
             MT5_FAKE_LOG="${CASE_DIR}/mt5.log" \
             MT5_FAKE_INIT="${MT5_FAKE_INIT:-1}" \
+            MT5_FAKE_LAST_CODE="${MT5_FAKE_LAST_CODE:-1}" \
+            MT5_FAKE_LAST_MSG="${MT5_FAKE_LAST_MSG:-fake-init-failed}" \
             RPYC_FAKE_LOG="${CASE_DIR}/rpyc.log" \
             RPYC_FAKE_MODE="${RPYC_FAKE_MODE:-ok}" \
             python3 "$BRIDGE_PY" 2>&1
@@ -211,6 +217,41 @@ grep -q "shutdown" "${CASE_DIR}/mt5.log" && fail "shutdown must not run on init 
 test ! -s "${CASE_DIR}/rpyc.log" || fail "server must not be constructed"
 TESTS_RUN=$((TESTS_RUN + 3))
 pass "initialize False → log + exit1 + no server/shutdown"
+rm -rf "$CASE_DIR"
+
+echo "=== test 4b: authorization failed (-6) exits 0 ==="
+setup_fakes
+RPYC_PORT_SET=0
+MT5_FAKE_INIT=0
+MT5_FAKE_LAST_CODE=-6
+MT5_FAKE_LAST_MSG="Terminal: Authorization failed"
+RPYC_FAKE_MODE=ok
+run_bridge_main
+assert_eq "0" "$STATUS" "authorization failure exit0"
+echo "$OUTPUT" | grep -q "initialize() failed" || fail "failure log"
+echo "$OUTPUT" | grep -q "authorization failed" || fail "authorization log"
+grep -qx "initialize" "${CASE_DIR}/mt5.log" || fail "initialize called"
+grep -q "shutdown" "${CASE_DIR}/mt5.log" && fail "shutdown must not run on authorization failure"
+test ! -s "${CASE_DIR}/rpyc.log" || fail "server must not be constructed"
+TESTS_RUN=$((TESTS_RUN + 3))
+pass "authorization -6 exits 0 without shutdown or server"
+unset MT5_FAKE_LAST_CODE MT5_FAKE_LAST_MSG
+rm -rf "$CASE_DIR"
+
+echo "=== test 4c: other -6 messages still exit 1 ==="
+setup_fakes
+RPYC_PORT_SET=0
+MT5_FAKE_INIT=0
+MT5_FAKE_LAST_CODE=-6
+MT5_FAKE_LAST_MSG="Terminal: something else"
+RPYC_FAKE_MODE=ok
+run_bridge_main
+assert_eq "1" "$STATUS" "other -6 still exit1"
+grep -q "shutdown" "${CASE_DIR}/mt5.log" && fail "shutdown must not run"
+test ! -s "${CASE_DIR}/rpyc.log" || fail "server must not be constructed"
+TESTS_RUN=$((TESTS_RUN + 2))
+pass "non-authorization -6 still exits 1"
+unset MT5_FAKE_LAST_CODE MT5_FAKE_LAST_MSG
 rm -rf "$CASE_DIR"
 
 echo "=== test 5: start returns → shutdown exit0 ==="
