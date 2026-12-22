@@ -295,7 +295,15 @@ if __name__ == "__main__":
     rpyc_port = int(os.environ.get("RPYC_PORT", "18812"))
 
     if not mt5.initialize():
-        print("initialize() failed, error code =", mt5.last_error())
+        err = mt5.last_error()
+        print("initialize() failed, error code =", err)
+        # Authorization rejected the saved login. Exit 0 so the bridge death is
+        # outside the s6-permafailon event list (1-255) and does not halt the
+        # container. Do not call shutdown: the MetaTrader terminal stays up.
+        # Every other initialize failure still exits 1.
+        if err == (-6, "Terminal: Authorization failed"):
+            print("MT5 authorization failed; terminal left running; bridge exit 0 (not a crash)")
+            raise SystemExit(0)
         raise SystemExit(1)
 
     print(f"MT5 initialized successfully. Starting RPyC server on port {rpyc_port}...")
